@@ -59,6 +59,7 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
         });
         if let Some(j) = pb.joint.as_mut() {
             (j.page, j.col) = (pb.pages.len(), pb.col);
+            *j = j.with_previous(goes_on.filter(|prev| (prev.page, prev.col) == (j.page, j.col)));
         }
     }
 }
@@ -80,7 +81,11 @@ fn place_para_joined(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, (block,
     q.props.space_before_lines = Some(0.0);
     q.props.space_before_auto = Some(false);
     let outer = ctx.joined.replace(Joining::new(q.rev, 0.0));
-    let (gap, areas) = j.fit(ctx, &q, pb.col_w(), None);
+    let Some((gap, areas)) = j.fit(ctx, &q, pb.col_w(), None) else {
+        ctx.joined = outer;
+        place_para_alone(ctx, pb, p, block, body_top);
+        return;
+    };
     if gap > 0.0 {
         q.props.space_before = Some(gap);
         ctx.joined = Some(Joining::new(q.rev, gap));
@@ -95,7 +100,7 @@ fn place_para_joined(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, (block,
     // The shared line is at least as tall as the first paragraph's, with its bottom border: what
     // follows starts below it.
     if (pb.pages.len(), pb.col) == (j.page, j.col) {
-        pb.y = pb.y.max(j.bottom() + ctx.resolve_spaced(&q.props).space_after);
+        pb.y = pb.y.max(j.bottom + ctx.resolve_spaced(&q.props).space_after);
     }
 }
 
@@ -377,7 +382,7 @@ fn strip_mark(page: &mut Page, drawn: usize, keep_others: bool) {
 
 /// How many times one body paragraph is laid out again for the page numbers of the later pages
 /// it runs onto (#1352).
-const MAX_PAGE_RELAYS: usize = 64;
+pub(crate) const MAX_PAGE_RELAYS: usize = 64;
 
 /// Run `f`, a layout of a paragraph again, with the automatic equation numbers it counted from
 /// (`eq_start`) the first time, and leave the count where it was: laying it out again doesn't
