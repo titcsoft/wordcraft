@@ -229,6 +229,19 @@ impl FontDb {
         GLOBAL.get_or_init(|| FontDb::with_font_dirs(system_font_dirs()))
     }
 
+    /// Keeps this process to the bundled fonts and `fonts`; no lookup reads the installed ones. Call
+    /// it before any other lookup: after one it changes nothing and returns false.
+    pub fn use_only(fonts: &[&'static [u8]]) -> bool {
+        let mut installed = false;
+        GLOBAL.get_or_init(|| {
+            installed = true;
+            let db = Self::with_static_fonts(Vec::new(), BUNDLED.iter().chain(fonts).copied());
+            db.set_system_fallback(false);
+            db
+        });
+        installed
+    }
+
     /// Global database if already initialized, without initializing it.
     pub(crate) fn global_if_init() -> Option<&'static FontDb> {
         GLOBAL.get()

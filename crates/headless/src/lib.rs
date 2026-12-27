@@ -4,6 +4,8 @@
 //! person's seed does (`Session::collab_seed`): kept markup is dropped and the room's
 //! `meta.schema` is [`SCHEMA`]. [`export`] reads a room's snapshot and writes a `.docx`.
 //!
+//! [`to_pdf`] draws a file with no room, for a preview.
+//!
 //! Each call is bounded: the input size is capped before anything is read, the readers' own
 //! archive limits bound what a file expands to, the model's size is capped before it is written
 //! into a room, and the whole call runs under a deadline. The caller is still expected to run a
@@ -87,6 +89,11 @@ fn is_odt(bytes: &[u8]) -> bool {
     bytes.len() > 100 && &bytes[30..38] == b"mimetype" && bytes[38..].starts_with(b"application/vnd.oasis.opendocument.text")
 }
 
+fn is_flat_odt(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(bytes.get(..1024).unwrap_or(bytes));
+    head.contains("urn:oasis:names:tc:opendocument") && head.contains("office:document")
+}
+
 fn read_model(file: &[u8]) -> Result<Document, Error> {
     if file.len() < 4 || &file[..2] != b"PK" {
         return Err(Error::UnknownFormat);
@@ -132,6 +139,37 @@ fn bounded<T: Send + 'static>(limits: &Limits, work: impl FnOnce() -> Result<T, 
         })
         .map_err(|e| Error::Room(format!("starting a worker: {e}")))?;
     rx.recv_timeout(limits.deadline).unwrap_or(Err(Error::Timeout(limits.deadline)))
+}
+
+/// Keeps this process to WordCraft's bundled fonts and `fonts`, never the installed ones. Call it
+/// before anything else here. Lines and pages break as in Word only with faces as wide as Word's:
+/// Carlito for Calibri, Liberation for Arial and Times New Roman.
+pub fn isolated(fonts: &[&'static [u8]]) {
+    wordcraft_fonts::FontDb::use_only(fonts);
+}
+
+/// Draws a text document (any Word format, OpenDocument text or RTF, told apart by its bytes) as a
+/// PDF, with tracked changes accepted.
+pub fn to_pdf(file: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    if file.len() > limits.max_input {
+        return Err(Error::TooBig(format!("{} bytes, more than {}", file.len(), limits.max_input)));
+    }
+    let file = file.to_vec();
+    let limits = *limits;
+    bounded(&limits, move || {
+        // `open_bytes` knows OpenDocument only by its extension, and the rest by their bytes.
+        let name = if is_odt(&file) {
+            "document.odt"
+        } else if is_flat_odt(&file) {
+            "document.fodt"
+        } else {
+            "document.docx"
+        };
+        let doc = wordcraft_engine::io::open_bytes(name, &file).map_err(Error::Read)?;
+        drop(file);
+        check_size(&doc, &limits)?;
+        wordcraft_engine::io::save_bytes("document.pdf", &doc).map_err(Error::Write)
+    })
 }
 
 /// Writes a `.docx` or `.odt` file into a new room.

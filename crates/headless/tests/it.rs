@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use wordcraft_collab::{Link, Replica};
 use wordcraft_doc::Document;
-use wordcraft_headless::{Error, Limits, SCHEMA, export, import, open};
+use wordcraft_headless::{Error, Limits, SCHEMA, export, import, open, to_pdf};
 
 fn text(doc: &Document) -> Vec<String> {
     doc.body.iter().filter_map(|b| b.as_para().map(|p| p.text.clone())).collect()
@@ -174,4 +174,27 @@ fn export_names_a_picture_the_store_lacks_instead_of_dropping_it() {
         checked += 1;
     }
     assert!(checked > 0, "no corpus file carried media");
+}
+
+#[test]
+fn a_file_of_each_format_is_drawn() {
+    let doc = sample();
+    let files = [
+        ("docx", wordcraft_docx::write(&doc).unwrap()),
+        ("odt", wordcraft_formats::odt::export(&doc).unwrap()),
+        ("fodt", wordcraft_engine::io::save_bytes("a.fodt", &doc).unwrap()),
+        ("rtf", wordcraft_engine::io::save_bytes("a.rtf", &doc).unwrap()),
+    ];
+    for (format, file) in files {
+        let pdf = to_pdf(&file, &Limits::default()).unwrap_or_else(|e| panic!("{format}: {e}"));
+        assert!(pdf.starts_with(b"%PDF-"), "{format}");
+    }
+}
+
+#[test]
+fn a_damaged_or_oversized_file_is_not_drawn() {
+    assert!(matches!(to_pdf(b"PK\x03\x04 cut short", &Limits::default()), Err(Error::Read(_))));
+    let file = wordcraft_docx::write(&sample()).unwrap();
+    let small = Limits { max_input: file.len() - 1, ..Limits::default() };
+    assert!(matches!(to_pdf(&file, &small), Err(Error::TooBig(_))));
 }

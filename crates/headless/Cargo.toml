@@ -12,6 +12,8 @@ workspace = true
 wordcraft-collab = { workspace = true }
 wordcraft-doc = { workspace = true }
 wordcraft-docx = { workspace = true }
+wordcraft-engine = { workspace = true }
+wordcraft-fonts = { workspace = true }
 wordcraft-formats = { workspace = true }
 
 [dev-dependencies]
