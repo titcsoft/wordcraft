@@ -261,7 +261,8 @@ fn caret_in_a_continued_footnote_is_found_on_its_page() {
         let c = l.caret_on(&cont, hint).unwrap_or_else(|| panic!("no caret with hint {hint}"));
         assert_eq!(c.page, 1, "hint {hint}");
         // Up goes to the line above, not to the note's start.
-        let (up, _) = l.vertical(&cont, None, -1, hint).unwrap();
+        let (up, _, page) = l.vertical(&cont, None, -1, hint).unwrap();
+        assert_eq!(page, 1, "hint {hint}");
         assert_eq!(para.line_of(up.off), k, "hint {hint}: {up:?}");
     }
 }
@@ -942,10 +943,9 @@ fn a_multiple_spaced_lines_leading_may_run_past_a_footer_above_the_margin() {
 fn a_page_ends_when_a_multiple_spaced_lines_text_no_longer_fits() {
     // Multiple spacing puts its extra leading below the text, and Word lets that leading of a
     // page's last line run into the bottom margin: a multiple-spaced line stays on the page while
-    // its text ends above the margin (observed in Word at 1.15, 1.5 and double spacing: the page
-    // holds one more line than when the whole line box must fit, for shifts up to about the
-    // leading). Each shift moves the text down; on every page the last line's text ends within
-    // the margin, and the next line's would not.
+    // its text ends above the margin, so the page holds one more line than when the whole line
+    // box must fit for shifts up to the leading (#7109). Each shift moves the text down; on
+    // every page the last line's text ends within the margin, and the next line's would not.
     use wordcraft_doc::props::LineSpacing;
     for multiple in [1.15, 1.5, 2.0] {
         let mut past_margin = 0;
