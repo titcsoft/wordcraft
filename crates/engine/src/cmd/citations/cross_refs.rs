@@ -37,14 +37,18 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
         _ => text.clone(),
     };
     let props = s.typing_props();
+    let rev = s.doc.para(pos.story, &pos.path).map(|p| p.rev);
     let at = delete_selection(s)?;
     // The field points at a bookmark: the named one, or a hidden `_Ref` bookmark on the target
     // paragraph (as Word does), so Update Field and Word can resolve it.
     let (name, at) = if to == "bookmark" {
         (text, at)
     } else {
-        // Deleting the selection can move paragraphs: look the target up again.
-        let (_, pos) = find(ref_targets(s, to)).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
+        // Deleting the selection can move paragraphs, and take away one with the same text: look the
+        // target up again, by its text only when the selection reached into it.
+        let targets = ref_targets(s, to);
+        let same = targets.iter().find(|(_, pos)| s.doc.para(pos.story, &pos.path).map(|p| p.rev) == rev).cloned();
+        let (_, pos) = same.or_else(|| find(targets)).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
         ref_bookmark(s, &pos, show == "number", at)?
     };
     let instr = format!("{} {name} \\h", if show == "page" { "PAGEREF" } else { "REF" });

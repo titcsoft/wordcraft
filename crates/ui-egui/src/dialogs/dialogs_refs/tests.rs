@@ -301,21 +301,17 @@ fn cross_reference_dialog_keeps_the_picked_heading_when_its_text_is_edited() {
     assert_eq!(form::<CrossRefForm>(h.state()).selected, Some(1));
 }
 
-/// While the dialog is open, someone else changes the headings: the reference goes to the heading
-/// that was picked or, when that can't be told any more, nowhere.
+/// While the dialog is open the targets change: the reference goes to the one that was picked or, when
+/// that can't be told any more, nowhere.
 #[test]
-fn cross_reference_dialog_never_moves_to_another_heading() {
-    let picked_after = |headings: &str, picked: usize, now: &str| {
-        let document = |text: &str| {
-            let mut a = app(text);
-            a.run("select.all", json!({})).unwrap();
-            a.run("styles.apply", json!({"style": "Heading 1"})).unwrap();
-            a
-        };
-        let mut a = document(headings);
+fn cross_reference_dialog_never_moves_to_another_target() {
+    // What is inserted after `edit`, when the target `picked` of `targets` was picked.
+    let picked_after = |to: &str, targets: &str, picked: usize, edit: &dyn Fn(&mut wordcraft_doc::Document)| {
+        let mut a = app(targets);
+        a.run("select.all", json!({})).unwrap();
+        a.run("styles.apply", json!({"style": if to == "heading" { "Heading 1" } else { "Caption" }})).unwrap();
         a.run("insert.crossReference", json!({})).unwrap();
-        a.dialog_host.get_mut::<FormHost<CrossRefForm>>().expect("the dialog is open").form_mut().selected = Some(picked);
-        a.session.doc = document(now).session.doc;
+        a.dialog_host.get_mut::<FormHost<CrossRefForm>>().expect("the dialog is open").form_mut().to = to.into();
         let mut h = crate::test_harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
             |ui, app: &mut WordApp| {
                 let ctx = ui.ctx().clone();
@@ -325,17 +321,63 @@ fn cross_reference_dialog_never_moves_to_another_heading() {
             a,
         );
         h.run_steps(4);
+        h.state_mut().dialog_host.get_mut::<FormHost<CrossRefForm>>().expect("the dialog is open").form_mut().selected = Some(picked);
+        edit(&mut h.state_mut().session.doc);
+        h.run_steps(4);
         let f = form::<CrossRefForm>(h.state());
-        assert_eq!(f.targets, now.split('\n').collect::<Vec<_>>());
-        f.params().map(|p| (p["target"].as_str().unwrap().to_string(), p["occurrence"].as_u64()))
+        f.params().map(|p| (p["target"].as_str().unwrap().to_string(), p["occurrence"].as_u64().unwrap_or(1)))
     };
-    let at = |text: &str, occurrence: Option<u64>| Some((text.to_string(), occurrence));
-    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "New\nAlpha\nBeta\nGamma"), at("Beta", None));
-    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "Gamma\nBeta\nAlpha"), at("Beta", None), "moved");
-    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "Alpha\nGamma"), None, "deleted");
-    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "Alpha\nBeta two\nNew\nGamma"), None, "edited beside a new one");
-    assert_eq!(picked_after("Intro\nBeta\nIntro", 2, "Intro\nNew\nBeta\nIntro"), at("Intro", Some(2)));
-    assert_eq!(picked_after("Alpha\nBeta", 1, "Alpha\nBeta\nBeta"), None, "a second one with its text");
+    let heading = |headings: &str, picked: usize, edit: &dyn Fn(&mut wordcraft_doc::Document)| picked_after("heading", headings, picked, edit);
+    let at = |text: &str, occurrence: u64| Some((text.to_string(), occurrence));
+    let pos = |block: usize, off: usize| wordcraft_doc::Pos::body(block, off);
+    let plain = wordcraft_doc::CharProps::default();
+    let add = |d: &mut wordcraft_doc::Document, block: usize, text: &str| {
+        let mut new = d.body[block].clone();
+        let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(&mut new) else { panic!("a paragraph") };
+        p.delete(0, p.len()).unwrap();
+        p.insert_text(0, text, &plain).unwrap();
+        d.body.insert(block, new);
+    };
+    let remove = |d: &mut wordcraft_doc::Document, block: usize| drop(d.body.remove(block));
+    let write = |d: &mut wordcraft_doc::Document, block: usize, off: usize, text: &str| drop(d.insert_text(&pos(block, off), text, &plain).unwrap());
+
+    assert_eq!(heading("Alpha\nBeta\nGamma", 1, &|d| add(d, 0, "New")), at("Beta", 1));
+    assert_eq!(heading("Alpha\nBeta\nGamma", 1, &|d| d.body.swap(0, 2)), at("Beta", 1), "moved");
+    assert_eq!(heading("Alpha\nBeta\nGamma", 1, &|d| remove(d, 1)), None, "deleted");
+    assert_eq!(
+        heading("Alpha\nBeta\nGamma", 1, &|d| {
+            remove(d, 1);
+            add(d, 0, "New");
+        }),
+        None,
+        "deleted, and another one added"
+    );
+    // Headings that share a text.
+    let chapters = "One\nSummary\nTwo\nSummary";
+    assert_eq!(heading(chapters, 1, &|d| write(d, 1, 7, "x")), at("Summaryx", 1));
+    assert_eq!(heading(chapters, 3, &|d| write(d, 1, 7, "x")), at("Summary", 1));
+    assert_eq!(heading(chapters, 3, &|d| add(d, 0, "Summary")), at("Summary", 3));
+    assert_eq!(heading(chapters, 1, &|d| remove(d, 1)), None);
+    assert_eq!(heading("Intro\nIntro\nEnd", 0, &|d| remove(d, 0)), None);
+    assert_eq!(heading("Intro\nIntro\nEnd", 1, &|d| remove(d, 0)), at("Intro", 1));
+    // Captions with no text of their own take each other's when one is added.
+    let numbered = |d: &mut wordcraft_doc::Document| {
+        add(d, 0, "Figure 1");
+        for (block, n) in [(1, "2"), (2, "3")] {
+            d.delete_range(&pos(block, 7), &pos(block, 8)).unwrap();
+            write(d, block, 7, n);
+        }
+    };
+    assert_eq!(picked_after("figure", "Figure 1\nFigure 2", 1, &numbered), None);
+    assert_eq!(picked_after("figure", "Figure 1\nFigure 2", 1, &|d| add(d, 0, "Figure 3")), at("Figure 2", 1));
+    // Every one changed at once, as with a font for them all.
+    let restyled = |d: &mut wordcraft_doc::Document| {
+        for b in &mut d.body {
+            let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b) else { panic!("a paragraph") };
+            p.touch();
+        }
+    };
+    assert_eq!(picked_after("figure", "Figure 1\nFigure 2", 1, &restyled), at("Figure 2", 1));
 }
 
 /// #2940: a label made with Insert Caption › New Label is a Reference type of the

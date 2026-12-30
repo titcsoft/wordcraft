@@ -342,12 +342,20 @@ impl Story {
             let to = if last == n { text_len } else { (from + len).min(text_len) };
             let parsed = flat::parse(&slice(text, from, to)?, look, from == 0 && to == text_len);
             let mut fresh = parsed.blocks;
-            for (k, b) in fresh.iter_mut().enumerate() {
-                if let Some(old) = blocks.get(first + k).filter(|_| first + k < last)
-                    && **old == **b
-                {
-                    *b = old.clone();
+            // A block that is as it was stays the one it was, also after others that came or went.
+            let was = &blocks[first..last];
+            let mut kept = vec![false; was.len()];
+            let mut keep = |b: &mut Arc<Block>, i: usize| {
+                if !kept[i] && !Arc::ptr_eq(&was[i], b) && *was[i] == **b {
+                    *b = was[i].clone();
+                    kept[i] = true;
                 }
+            };
+            for (i, b) in (0..was.len()).zip(&mut fresh) {
+                keep(b, i);
+            }
+            for (i, b) in (0..was.len()).rev().zip(fresh.iter_mut().rev()) {
+                keep(b, i);
             }
             blocks.splice(first..last, fresh);
             self.spans.splice(first..last, parsed.lens);

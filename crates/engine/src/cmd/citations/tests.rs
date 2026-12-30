@@ -602,6 +602,26 @@ fn a_cross_reference_goes_to_the_heading_that_was_named() {
     assert!(s.run("insert.crossReference", &json!({"to": "heading", "target": "Results", "occurrence": 3})).is_err());
 }
 
+/// The reference takes the place of a selection that holds another heading with the same text.
+#[test]
+fn a_cross_reference_over_a_heading_with_the_same_text_goes_to_the_one_named() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Results\nSee\nMiddle\nResults\nLast\nResults"));
+    let paths = s.doc.para_paths(StoryRef::Body);
+    for i in [0, 3, 5] {
+        s.sel = Selection::caret(Pos { story: StoryRef::Body, path: paths[i].clone(), off: 0 });
+        s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    }
+    s.sel = Selection {
+        anchor: Pos { story: StoryRef::Body, path: paths[0].clone(), off: 0 },
+        focus: Pos { story: StoryRef::Body, path: paths[1].clone(), off: 3 },
+    };
+    s.run("insert.crossReference", &json!({"to": "heading", "target": "Results", "occurrence": 2})).unwrap();
+    let name = fields(&s).last().unwrap().0.split(' ').nth(1).unwrap().to_string();
+    let (_, pos) = s.doc.bookmarks().into_iter().find(|(n, _)| *n == name).unwrap();
+    let after = s.doc.para_paths(StoryRef::Body).into_iter().find(|p| *p > pos.path).unwrap();
+    assert_eq!(s.doc.para(StoryRef::Body, &after).unwrap().plain_text(), "Last");
+}
+
 #[test]
 fn cross_reference_to_a_bookmark_shows_its_text() {
     let mut s = Session::new(wordcraft_doc::Document::from_text("Kilns are hot.\nSee "));
