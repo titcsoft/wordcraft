@@ -56,7 +56,7 @@ fn refresh(app: &mut WordApp, id: DialogId) {
     }
 }
 
-/// The targets of one type: the text of each, and its paragraph's change counter.
+/// The targets of one type: the text of each, and its paragraph's revision number.
 #[derive(Clone, Copy)]
 struct Targets<'a> {
     texts: &'a [String],
@@ -71,14 +71,14 @@ fn only<T: PartialEq>(list: &[T], wanted: &T) -> Option<usize> {
 
 /// Where the target at `i` of `old` is in `new`, or `None` when it is gone or more than one could be
 /// it. Its text alone doesn't tell: headings can share one, and a caption takes the number of the one
-/// before it. `named` says that no two targets are ever renumbered to each other's text.
-fn same_target(old: Targets<'_>, new: Targets<'_>, i: usize, named: bool) -> Option<usize> {
+/// before it.
+fn same_target(old: Targets<'_>, new: Targets<'_>, i: usize, text_identifies: bool) -> Option<usize> {
     let unchanged = |i: usize| old.revs.get(i).filter(|r| only(old.revs, r).is_some()).and_then(|r| only(new.revs, r));
     if let Some(k) = unchanged(i) {
         return Some(k);
     }
     let text = old.texts.get(i)?;
-    if named
+    if text_identifies
         && only(old.texts, text).is_some()
         && let Some(k) = only(new.texts, text)
     {
@@ -102,7 +102,7 @@ pub struct CrossRefForm {
     pub show: String,
     /// The document's targets of this type.
     pub targets: Vec<String>,
-    /// The change counter of each target's paragraph.
+    /// The revision number of each target's paragraph.
     #[serde(skip)]
     revs: Vec<u64>,
     pub selected: Option<usize>,
@@ -119,16 +119,16 @@ impl CrossRefForm {
     }
 
     /// Takes the document's current types and the targets of this type. The target picked stays
-    /// picked ([`same_target`]). When it is gone, or a change leaves open which one it is, nothing
-    /// is picked: another one in its place would go in unnoticed.
+    /// picked ([`same_target`]). Nothing is picked when it is gone or can't be told; a list that was
+    /// empty starts on its first.
     fn refresh(&mut self, types: Vec<(String, String)>, (targets, revs): (Vec<String>, Vec<u64>)) {
         if self.types != types {
             self.types = types;
         }
         if self.targets != targets || self.revs != revs {
             let (old, new) = (Targets { texts: &self.targets, revs: &self.revs }, Targets { texts: &targets, revs: &revs });
-            let named = matches!(self.to.as_str(), "heading" | "bookmark");
-            self.selected = if old.texts.is_empty() { Some(0) } else { self.selected.and_then(|i| same_target(old, new, i, named)) };
+            let text_identifies = matches!(self.to.as_str(), "heading" | "bookmark");
+            self.selected = if old.texts.is_empty() { Some(0) } else { self.selected.and_then(|i| same_target(old, new, i, text_identifies)) };
             self.targets = targets;
             self.revs = revs;
         }

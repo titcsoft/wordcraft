@@ -342,7 +342,8 @@ impl Story {
             let to = if last == n { text_len } else { (from + len).min(text_len) };
             let parsed = flat::parse(&slice(text, from, to)?, look, from == 0 && to == text_len);
             let mut fresh = parsed.blocks;
-            // A block that is as it was stays the one it was, also after others that came or went.
+            // Unchanged blocks are used again, matched by place from the start and then from the end: a new one
+            // has a new `rev`.
             let was = &blocks[first..last];
             let mut kept = vec![false; was.len()];
             let mut keep = |b: &mut Arc<Block>, i: usize| {

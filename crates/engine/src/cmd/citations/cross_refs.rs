@@ -7,8 +7,8 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     let Some(target) = p::str(v, "target") else {
         return Ok(Value::Array(targets.iter().map(|(t, _)| json!(t)).collect()));
     };
-    // The target with exactly this text (`occurrence` counts those that share it, from 1), else the
-    // first that starts with it.
+    // The `occurrence`th target (from 1) with exactly this text; for the first, else one that starts
+    // with it.
     let nth = p::u64(v, "occurrence").and_then(|n| usize::try_from(n).ok()).unwrap_or(1).saturating_sub(1);
     let find = |ts: Vec<(String, Pos)>| {
         let exact = ts.iter().filter(|(t, _)| t == target).nth(nth).cloned();

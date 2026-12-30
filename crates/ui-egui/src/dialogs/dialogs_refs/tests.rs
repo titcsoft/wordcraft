@@ -352,7 +352,6 @@ fn cross_reference_dialog_never_moves_to_another_target() {
         None,
         "deleted, and another one added"
     );
-    // Headings that share a text.
     let chapters = "One\nSummary\nTwo\nSummary";
     assert_eq!(heading(chapters, 1, &|d| write(d, 1, 7, "x")), at("Summaryx", 1));
     assert_eq!(heading(chapters, 3, &|d| write(d, 1, 7, "x")), at("Summary", 1));
@@ -370,7 +369,6 @@ fn cross_reference_dialog_never_moves_to_another_target() {
     };
     assert_eq!(picked_after("figure", "Figure 1\nFigure 2", 1, &numbered), None);
     assert_eq!(picked_after("figure", "Figure 1\nFigure 2", 1, &|d| add(d, 0, "Figure 3")), at("Figure 2", 1));
-    // Every one changed at once, as with a font for them all.
     let restyled = |d: &mut wordcraft_doc::Document| {
         for b in &mut d.body {
             let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b) else { panic!("a paragraph") };
