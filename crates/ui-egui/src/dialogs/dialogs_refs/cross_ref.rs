@@ -10,6 +10,7 @@ use craft::ui::runtime::env::Label;
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use wordcraft_doc::Pos;
 
 use super::labels::{BUILT_IN_LABELS, caption_labels};
 use crate::WordApp;
@@ -31,9 +32,12 @@ pub(super) fn ref_types(app: &WordApp) -> Vec<(String, String)> {
     types
 }
 
-/// The document's targets of reference type `to`.
-fn targets_of(app: &WordApp, to: &str) -> Vec<String> {
-    wordcraft_engine::cmd::citations::ref_targets(&app.session, to).into_iter().map(|(t, _)| t).collect()
+/// The document's targets of reference type `to`: the text of each, and which paragraph it is as long
+/// as nobody changes it.
+fn targets_of(app: &WordApp, to: &str) -> (Vec<String>, Vec<u64>) {
+    let doc = &app.session.doc;
+    let rev = |pos: &Pos| doc.para(pos.story, &pos.path).map_or(0, |p| p.rev);
+    wordcraft_engine::cmd::citations::ref_targets(&app.session, to).into_iter().map(|(t, pos)| (t, rev(&pos))).unzip()
 }
 
 /// Opens the Cross-reference dialog on type `to`. The dialog stays beside the document, so its
@@ -52,6 +56,41 @@ fn refresh(app: &mut WordApp, id: DialogId) {
     }
 }
 
+/// The targets of one type: the text of each, and its paragraph's revision number.
+#[derive(Clone, Copy)]
+struct Targets<'a> {
+    texts: &'a [String],
+    revs: &'a [u64],
+}
+
+/// Where the only `wanted` of `list` is.
+fn only<T: PartialEq>(list: &[T], wanted: &T) -> Option<usize> {
+    let mut at = list.iter().enumerate().filter(|(_, x)| *x == wanted).map(|(k, _)| k);
+    at.next().filter(|_| at.next().is_none())
+}
+
+/// Where the target at `i` of `old` is in `new`, or `None` when it is gone or more than one could be
+/// it. Its text alone doesn't tell: headings can share one, and a caption takes the number of the one
+/// before it.
+fn same_target(old: Targets<'_>, new: Targets<'_>, i: usize, text_identifies: bool) -> Option<usize> {
+    let unchanged = |i: usize| old.revs.get(i).filter(|r| only(old.revs, r).is_some()).and_then(|r| only(new.revs, r));
+    if let Some(k) = unchanged(i) {
+        return Some(k);
+    }
+    let text = old.texts.get(i)?;
+    if text_identifies
+        && only(old.texts, text).is_some()
+        && let Some(k) = only(new.texts, text)
+    {
+        return Some(k);
+    }
+    // Its paragraph was changed: it is still between the nearest ones that were not.
+    let (from, new_from) = (0..i).rev().find_map(|j| Some((j + 1, unchanged(j)? + 1))).unwrap_or((0, 0));
+    let (to, new_to) = (i + 1..old.texts.len()).find_map(|j| Some((j, unchanged(j)?))).unwrap_or((old.texts.len(), new.texts.len()));
+    let (was, now) = (old.texts.get(from..to)?, new.texts.get(new_from..new_to)?);
+    (was.len() == now.len() && (was.len() == 1 || was == now)).then(|| new_from + i - from)
+}
+
 /// The Cross-reference dialog's fields.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -63,6 +102,9 @@ pub struct CrossRefForm {
     pub show: String,
     /// The document's targets of this type.
     pub targets: Vec<String>,
+    /// The revision number of each target's paragraph.
+    #[serde(skip)]
+    revs: Vec<u64>,
     pub selected: Option<usize>,
     /// The reference types on offer: (value, label).
     pub types: Vec<(String, String)>,
@@ -70,27 +112,25 @@ pub struct CrossRefForm {
 
 impl CrossRefForm {
     pub fn read(app: &WordApp, to: &str) -> CrossRefForm {
-        let mut form = CrossRefForm { to: to.to_string(), show: "text".into(), targets: Vec::new(), selected: None, types: Vec::new() };
+        let mut form =
+            CrossRefForm { to: to.to_string(), show: "text".into(), targets: Vec::new(), revs: Vec::new(), selected: None, types: Vec::new() };
         form.refresh(ref_types(app), targets_of(app, to));
         form
     }
 
     /// Takes the document's current types and the targets of this type. The target picked stays
-    /// picked while it is still listed. When its text was edited, so the list is as long as before
-    /// and the old text is gone, the target in the same place stays picked; otherwise the first one
-    /// is.
-    fn refresh(&mut self, types: Vec<(String, String)>, targets: Vec<String>) {
+    /// picked ([`same_target`]). Nothing is picked when it is gone or can't be told; a list that was
+    /// empty starts on its first.
+    fn refresh(&mut self, types: Vec<(String, String)>, (targets, revs): (Vec<String>, Vec<u64>)) {
         if self.types != types {
             self.types = types;
         }
-        if self.targets != targets {
-            let kept = self.selected.and_then(|i| self.targets.get(i)).cloned();
-            let same_place = self.selected.filter(|&i| self.targets.len() == targets.len() && i < targets.len());
-            self.selected = kept.and_then(|t| targets.iter().position(|x| *x == t)).or(same_place);
+        if self.targets != targets || self.revs != revs {
+            let (old, new) = (Targets { texts: &self.targets, revs: &self.revs }, Targets { texts: &targets, revs: &revs });
+            let text_identifies = matches!(self.to.as_str(), "heading" | "bookmark");
+            self.selected = if old.texts.is_empty() { Some(0) } else { self.selected.and_then(|i| same_target(old, new, i, text_identifies)) };
             self.targets = targets;
-        }
-        if self.selected.is_none() && !self.targets.is_empty() {
-            self.selected = Some(0);
+            self.revs = revs;
         }
     }
 
@@ -105,8 +145,14 @@ impl CrossRefForm {
 
     /// `insert.crossReference` parameters, or `None` with nothing picked.
     pub fn params(&self) -> Option<Value> {
-        let target = self.targets.get(self.selected?)?;
-        Some(json!({"to": self.to, "target": target, "show": self.show}))
+        let at = self.selected?;
+        let target = self.targets.get(at)?;
+        let mut params = json!({"to": self.to, "target": target, "show": self.show});
+        let before = self.targets.iter().take(at).filter(|t| *t == target).count();
+        if before > 0 {
+            params["occurrence"] = json!(before + 1);
+        }
+        Some(params)
     }
 }
 
@@ -145,6 +191,7 @@ impl WordForm for CrossRefForm {
             // The pass before the next one lists the new type's targets (`refresh`).
             self.to = to;
             self.targets.clear();
+            self.revs.clear();
             self.selected = None;
         }
         let show_title = Label::from(tl!("Insert reference to:").to_string());

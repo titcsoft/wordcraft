@@ -324,6 +324,28 @@ fn positions_follow_the_text_around_them() {
 }
 
 #[test]
+fn a_paragraph_nobody_changed_stays_the_same_one() {
+    let mut a = Peer::seed(Document::from_text("one\ntwo\nthree\nfour"));
+    let mut b = Peer::join(&a);
+    let revs = |p: &Peer| -> Vec<u64> { p.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.rev).collect() };
+    let before = revs(&b);
+    a.edit(|d| {
+        d.split_paragraph(&at(0, 3)).unwrap();
+        d.insert_text(&at(1, 0), "new", &plain()).unwrap();
+    });
+    exchange(&mut a, &mut b);
+    assert_eq!(text(&b.doc), ["one", "new", "two", "three", "four"]);
+    let after = revs(&b);
+    assert_eq!([after[0], after[2], after[3], after[4]], before[..]);
+    a.edit(|d| {
+        d.body.remove(2);
+    });
+    exchange(&mut a, &mut b);
+    assert_eq!(text(&b.doc), ["one", "new", "three", "four"]);
+    assert_eq!(revs(&b), [after[0], after[1], after[3], after[4]]);
+}
+
+#[test]
 fn a_caret_crosses_as_presence() {
     let mut a = Peer::seed(Document::from_text("Hello world\nnext"));
     let mut b = Peer::join(&a);

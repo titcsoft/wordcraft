@@ -1,6 +1,6 @@
 # WordCraft architecture
 
-> **Last reviewed:** 2026-10-28 · **Last updated:** 2026-12-11 · **Change:** trivial (resolved UI dependencies below L6, #9650) · previously trivial (document the layering rules enforced by `cargo xtask layers`, including `craft-ui`, `craft-ui-test-kit`, `craft-window` and `craft-update` staying at L6+; previously trivial: the hostile-parameter test now has a sibling for `file.*`, `insert.picture` and `insert.textFromFile`; previously trivial: craft-proof's row says what a build without the Language data keeps: English spelling from an installed Hunspell English or the built-in list, rule hyphenation for Bulgarian, Turkish and Russian; previously minor: proofing moved out: `wordcraft-proof` is craft-libs' `craft-proof`, its Language data craft-i18n's `language-data/` embedded from `CRAFT_I18N_DIR`; previously major: crate and layer inventory, source counts, proofing languages and module boundaries re-measured from this checkout; previously minor: `proof` is per language: English and Polish; previously major: first committed version; `plan/architecture.md` is local-only) · **Target:** Microsoft Word (Microsoft 365) for Mac 16.113.4
+> **Last reviewed:** 2026-10-28 · **Last updated:** 2026-12-28 · **Change:** trivial (`Session::run` also guards its pre-checks and after-command hooks, #3721) · previously trivial (resolved UI dependencies below L6, #9650) · previously trivial (document the layering rules enforced by `cargo xtask layers`, including `craft-ui`, `craft-ui-test-kit`, `craft-window` and `craft-update` staying at L6+; previously trivial: the hostile-parameter test now has a sibling for `file.*`, `insert.picture` and `insert.textFromFile`; previously trivial: craft-proof's row says what a build without the Language data keeps: English spelling from an installed Hunspell English or the built-in list, rule hyphenation for Bulgarian, Turkish and Russian; previously minor: proofing moved out: `wordcraft-proof` is craft-libs' `craft-proof`, its Language data craft-i18n's `language-data/` embedded from `CRAFT_I18N_DIR`; previously major: crate and layer inventory, source counts, proofing languages and module boundaries re-measured from this checkout; previously minor: `proof` is per language: English and Polish; previously major: first committed version; `plan/architecture.md` is local-only) · **Target:** Microsoft Word (Microsoft 365) for Mac 16.113.4
 
 How WordCraft is built today. The longer design notes in
 `plan/architecture.md` are gitignored and local to the original author's machine; this file is the
@@ -58,7 +58,8 @@ crate name links to its source tree.
 2. **Edit:** every user-visible action is a command id run through `Session::run` (ribbon,
    shortcuts, command search, CLI, control channel and MCP all dispatch by id). `Session::run`
    snapshots for undo (blocks are `Arc`-shared, so snapshots are cheap) and catches an escaped
-   panic, restoring the document (never-crash standard).
+   panic, restoring the document (never-crash standard). The guard covers the command, its
+   pre-checks and the after-command hooks, where panics unwind (the web build aborts on one).
 3. **Layout:** `layout` turns the document into pages of positioned glyphs, boxes and images
    (display list), incrementally: an edit relayouts only what changed (1.4 ms on a 188-page
    document, measured 2026-10-06).
@@ -83,6 +84,7 @@ crate name links to its source tree.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-28 | trivial | `Session::run`: the panic guard covers the after-command hooks, the pre-checks and settling in another document, where panics unwind (not the web build, which aborts) (#3721) |
 | 2026-12-27 | minor | `headless` draws a file as a PDF through `engine`, so it moved to L5; `fonts` can be kept off the installed fonts |
 | 2026-12-22 | minor | Added L4 `headless` (file to room and room to `.docx` for a server) |
 | 2026-12-22 | minor | `collab` has its schema and sync; `engine` co-edits an open document through it (flush after each top-level command, apply where nothing is half done, Undo through the room) |

@@ -596,7 +596,7 @@ impl Session {
         if let Some(p) = &mut self.pending_at {
             f(p);
         }
-        for (a, b) in &mut self.find.results {
+        for (a, b) in Arc::make_mut(&mut self.find.results) {
             f(a);
             f(b);
         }

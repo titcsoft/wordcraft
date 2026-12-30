@@ -7,7 +7,13 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     let Some(target) = p::str(v, "target") else {
         return Ok(Value::Array(targets.iter().map(|(t, _)| json!(t)).collect()));
     };
-    let find = |ts: Vec<(String, Pos)>| ts.into_iter().find(|(t, _)| t == target || t.starts_with(target));
+    // The `occurrence`th target (from 1) with exactly this text; for the first, else one that starts
+    // with it.
+    let nth = p::u64(v, "occurrence").and_then(|n| usize::try_from(n).ok()).unwrap_or(1).saturating_sub(1);
+    let find = |ts: Vec<(String, Pos)>| {
+        let exact = ts.iter().filter(|(t, _)| t == target).nth(nth).cloned();
+        exact.or_else(|| ts.into_iter().filter(|_| nth == 0).find(|(t, _)| t.starts_with(target)))
+    };
     let (text, pos) = find(targets).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
     let show = p::str(v, "show").unwrap_or("text");
     let result = match show {
@@ -31,14 +37,18 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
         _ => text.clone(),
     };
     let props = s.typing_props();
+    let rev = s.doc.para(pos.story, &pos.path).map(|p| p.rev);
     let at = delete_selection(s)?;
     // The field points at a bookmark: the named one, or a hidden `_Ref` bookmark on the target
     // paragraph (as Word does), so Update Field and Word can resolve it.
     let (name, at) = if to == "bookmark" {
         (text, at)
     } else {
-        // Deleting the selection can move paragraphs: look the target up again.
-        let (_, pos) = find(ref_targets(s, to)).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
+        // Deleting the selection can move paragraphs, and take away one with the same text: look the
+        // target up again, by its text only when the selection reached into it.
+        let targets = ref_targets(s, to);
+        let same = targets.iter().find(|(_, pos)| s.doc.para(pos.story, &pos.path).map(|p| p.rev) == rev).cloned();
+        let (_, pos) = same.or_else(|| find(targets)).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
         ref_bookmark(s, &pos, show == "number", at)?
     };
     let instr = format!("{} {name} \\h", if show == "page" { "PAGEREF" } else { "REF" });
