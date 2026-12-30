@@ -265,7 +265,7 @@ fn cross_reference_dialog_lists_targets_and_inserts_a_ref_field() {
 }
 
 /// The dialog stays beside the document: editing the heading that is picked keeps that target
-/// picked, and a target that is gone leaves the first one picked.
+/// picked.
 #[test]
 fn cross_reference_dialog_keeps_the_picked_heading_when_its_text_is_edited() {
     let mut a = app("Alpha\nBeta\nGamma\nSee ");
@@ -299,6 +299,43 @@ fn cross_reference_dialog_keeps_the_picked_heading_when_its_text_is_edited() {
     h.state_mut().run("text.insert", json!({"text": "Gamma two"})).unwrap();
     h.run_steps(4);
     assert_eq!(form::<CrossRefForm>(h.state()).selected, Some(1));
+}
+
+/// While the dialog is open, someone else changes the headings: the reference goes to the heading
+/// that was picked or, when that can't be told any more, nowhere.
+#[test]
+fn cross_reference_dialog_never_moves_to_another_heading() {
+    let picked_after = |headings: &str, picked: usize, now: &str| {
+        let document = |text: &str| {
+            let mut a = app(text);
+            a.run("select.all", json!({})).unwrap();
+            a.run("styles.apply", json!({"style": "Heading 1"})).unwrap();
+            a
+        };
+        let mut a = document(headings);
+        a.run("insert.crossReference", json!({})).unwrap();
+        a.dialog_host.get_mut::<FormHost<CrossRefForm>>().expect("the dialog is open").form_mut().selected = Some(picked);
+        a.session.doc = document(now).session.doc;
+        let mut h = crate::test_harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(4);
+        let f = form::<CrossRefForm>(h.state());
+        assert_eq!(f.targets, now.split('\n').collect::<Vec<_>>());
+        f.params().map(|p| (p["target"].as_str().unwrap().to_string(), p["occurrence"].as_u64()))
+    };
+    let at = |text: &str, occurrence: Option<u64>| Some((text.to_string(), occurrence));
+    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "New\nAlpha\nBeta\nGamma"), at("Beta", None));
+    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "Gamma\nBeta\nAlpha"), at("Beta", None), "moved");
+    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "Alpha\nGamma"), None, "deleted");
+    assert_eq!(picked_after("Alpha\nBeta\nGamma", 1, "Alpha\nBeta two\nNew\nGamma"), None, "edited beside a new one");
+    assert_eq!(picked_after("Intro\nBeta\nIntro", 2, "Intro\nNew\nBeta\nIntro"), at("Intro", Some(2)));
+    assert_eq!(picked_after("Alpha\nBeta", 1, "Alpha\nBeta\nBeta"), None, "a second one with its text");
 }
 
 /// #2940: a label made with Insert Caption › New Label is a Reference type of the

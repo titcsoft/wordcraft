@@ -581,6 +581,27 @@ fn cross_references_point_at_real_bookmarks() {
     assert!(s.doc.plain_text(StoryRef::Body).ends_with("See here.KILNS1"), "{}", s.doc.plain_text(StoryRef::Body));
 }
 
+/// A heading that only starts with the text, or another one with the same text, is not the target.
+#[test]
+fn a_cross_reference_goes_to_the_heading_that_was_named() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Results of 2025\nResults\nResults\nSee "));
+    let paths = s.doc.para_paths(StoryRef::Body);
+    let at = |i: usize| Pos { story: StoryRef::Body, path: paths[i].clone(), off: 0 };
+    s.sel = Selection { anchor: at(0), focus: at(2) };
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    s.run("caret.docEnd", &json!({})).unwrap();
+    let mut goes_to = |params: Value| {
+        s.run("insert.crossReference", &params).unwrap();
+        let name = fields(&s).last().unwrap().0.split(' ').nth(1).unwrap().to_string();
+        let (_, pos) = s.doc.bookmarks().into_iter().find(|(n, _)| *n == name).unwrap();
+        paths.iter().position(|p| *p == pos.path).unwrap()
+    };
+    assert_eq!(goes_to(json!({"to": "heading", "target": "Results"})), 1);
+    assert_eq!(goes_to(json!({"to": "heading", "target": "Results", "occurrence": 2})), 2);
+    assert_eq!(goes_to(json!({"to": "heading", "target": "Results of"})), 0);
+    assert!(s.run("insert.crossReference", &json!({"to": "heading", "target": "Results", "occurrence": 3})).is_err());
+}
+
 #[test]
 fn cross_reference_to_a_bookmark_shows_its_text() {
     let mut s = Session::new(wordcraft_doc::Document::from_text("Kilns are hot.\nSee "));

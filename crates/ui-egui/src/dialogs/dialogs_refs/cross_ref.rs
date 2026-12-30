@@ -52,6 +52,29 @@ fn refresh(app: &mut WordApp, id: DialogId) {
     }
 }
 
+/// Where the target at `i` of the list `old` is in the list `new`, or `None` when it is gone or
+/// more than one could be it. Targets are known by their text alone, and headings can share one.
+fn same_target(old: &[String], new: &[String], i: usize) -> Option<usize> {
+    let text = old.get(i)?;
+    let same_start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let same_end = old.iter().rev().zip(new.iter().rev()).take_while(|(a, b)| a == b).count();
+    let from_start = (i < same_start).then_some(i);
+    let from_end = (i + same_end >= old.len()).then(|| i + new.len() - old.len());
+    match (from_start, from_end) {
+        (Some(a), Some(b)) => (a == b).then_some(a),
+        (Some(a), None) | (None, Some(a)) => Some(a),
+        (None, None) => {
+            let mut found = new.iter().enumerate().filter(|(_, t)| *t == text);
+            match (found.next(), found.next()) {
+                (Some((k, _)), None) => Some(k),
+                // Its text was edited: the list is as long as before.
+                (None, _) if old.len() == new.len() => Some(i),
+                _ => None,
+            }
+        }
+    }
+}
+
 /// The Cross-reference dialog's fields.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -76,21 +99,15 @@ impl CrossRefForm {
     }
 
     /// Takes the document's current types and the targets of this type. The target picked stays
-    /// picked while it is still listed. When its text was edited, so the list is as long as before
-    /// and the old text is gone, the target in the same place stays picked; otherwise the first one
-    /// is.
+    /// picked ([`same_target`]). When it is gone, or a change leaves open which one it is, nothing
+    /// is picked: another one in its place would go in unnoticed.
     fn refresh(&mut self, types: Vec<(String, String)>, targets: Vec<String>) {
         if self.types != types {
             self.types = types;
         }
         if self.targets != targets {
-            let kept = self.selected.and_then(|i| self.targets.get(i)).cloned();
-            let same_place = self.selected.filter(|&i| self.targets.len() == targets.len() && i < targets.len());
-            self.selected = kept.and_then(|t| targets.iter().position(|x| *x == t)).or(same_place);
+            self.selected = if self.targets.is_empty() { Some(0) } else { self.selected.and_then(|i| same_target(&self.targets, &targets, i)) };
             self.targets = targets;
-        }
-        if self.selected.is_none() && !self.targets.is_empty() {
-            self.selected = Some(0);
         }
     }
 
@@ -105,8 +122,14 @@ impl CrossRefForm {
 
     /// `insert.crossReference` parameters, or `None` with nothing picked.
     pub fn params(&self) -> Option<Value> {
-        let target = self.targets.get(self.selected?)?;
-        Some(json!({"to": self.to, "target": target, "show": self.show}))
+        let at = self.selected?;
+        let target = self.targets.get(at)?;
+        let mut params = json!({"to": self.to, "target": target, "show": self.show});
+        let before = self.targets.iter().take(at).filter(|t| *t == target).count();
+        if before > 0 {
+            params["occurrence"] = json!(before + 1);
+        }
+        Some(params)
     }
 }
 
