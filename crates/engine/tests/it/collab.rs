@@ -205,7 +205,7 @@ fn the_caret_and_find_results_follow_text_typed_elsewhere() {
     exchange(&mut a, &mut b);
     assert_eq!(body(&b), "12345alpha beta gamma");
     assert_eq!(b.sel.focus, Pos::body(0, 11), "the caret stays before \"beta\"");
-    assert_eq!(b.find.results, vec![(Pos::body(0, 16), Pos::body(0, 21))]);
+    assert_eq!(*b.find.results, vec![(Pos::body(0, 16), Pos::body(0, 21))]);
 
     run(&mut b, "text.insert", json!({"text": "_"}));
     exchange(&mut a, &mut b);
