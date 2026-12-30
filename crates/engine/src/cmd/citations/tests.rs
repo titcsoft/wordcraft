@@ -587,7 +587,7 @@ fn a_cross_reference_goes_to_the_heading_that_was_named() {
     let mut s = Session::new(wordcraft_doc::Document::from_text("Results of 2025\nResults\nResults\nSee "));
     let paths = s.doc.para_paths(StoryRef::Body);
     let at = |i: usize| Pos { story: StoryRef::Body, path: paths[i].clone(), off: 0 };
-    s.sel = Selection { anchor: at(0), focus: at(2) };
+    s.sel = Selection { anchor: at(0), focus: Pos { off: 7, ..at(2) } };
     s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
     s.run("caret.docEnd", &json!({})).unwrap();
     let mut goes_to = |params: Value| {
