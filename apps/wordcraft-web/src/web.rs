@@ -26,6 +26,7 @@ use crate::copy_formats::{Copy, Writes};
 
 mod font_store;
 mod local_font_status;
+mod served_fonts;
 const CANVAS_ID: &str = "wordcraft_canvas";
 const LOADING_ID: &str = "wordcraft_loading";
 
@@ -66,6 +67,7 @@ pub fn start() {
                     let ctx = cc.egui_ctx.clone();
                     // Fonts the user added on an earlier visit (#582); the app notices them arrive.
                     font_store::load_all(ctx.clone());
+                    served_fonts::load(ctx.clone(), query_param("fonts"));
 
                     // The clipboard: the browser's paste event feeds it; a late paste (a picture read
                     // asynchronously) arrives through `late_offers`. The pass clock counts frames, so a late
