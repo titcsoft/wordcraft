@@ -1,30 +1,44 @@
 # WordCraft app icon
 
-A **page and pen**: a sheet of paper with a folded corner and ruled lines, with a fountain pen
-lying across its lower right, on the app's blue field. It is drawn in the canvas palette the app's
-own artwork uses (`#3b5bdb` field, `#efe9dc` paper, `#0b0b0c` ink).
+One of the icons of the Lanto office suite, drawn by titcsoft for this fork: a rounded tile in
+Lanto blue `#0054b6`, and on it three lines of text in three shades, white, `#a9cdfa` and `#5e9fec`, and the orange dot `#f0a030` at the head of the first.
+Lanto shows the same drawing beside the files this app opens
+(`apps/web/src/components/office-file-icon.tsx` there): change one, change both.
 
-`wordcraft.svg` is the canonical master: a full-bleed 512-unit tile with a rounded square
-(`rx=112`) and no border. Windows and Linux use the tile as it is; the macOS renders sit on
-Apple's grid, an 824/1024 body with a transparent margin.
+It replaces upstream's icon. It is original geometry, not modelled on any vendor's logo.
+
+## Geometry
+
+A 512 × 512 viewBox and a rounded square (`rx=120`). At 24 px and less the drawing is
+`wordcraft-small.svg`, which has thicker lines, further apart. Windows and Linux use the full tile. The macOS
+icons (`.icns`, `wordcraft-macos-512.png`) sit on Apple's grid: an 824/1024 body with a transparent
+margin.
 
 ## Files
 
-- `wordcraft.svg`: canonical master (also the hicolor scalable icon).
-- `wordcraft-1024.png`: 1024 px full-bleed render.
-- `wordcraft-macos-512.png`: the padded macOS render (Dock, window icon; embedded by the app).
-- `wordcraft.icns`: macOS bundle icon (`CFBundleIconFile`), padded frames.
-- `wordcraft.ico`: Windows icon, 16–256 px, embedded in `wordcraft.exe` by
-  `apps/wordcraft/build.rs`.
-- `hicolor/<size>/apps/ai.storyteller.wordcraft.png` (16–512) and `hicolor/scalable/...svg`:
-  Linux icon theme.
+| File | Use |
+|---|---|
+| `wordcraft.svg` | Canonical artwork; also `hicolor/scalable` |
+| `wordcraft-small.svg` | The drawing for 24 px and less |
+| `wordcraft-1024.png` | 1024 px render of the full tile |
+| `wordcraft-macos-512.png` | Runtime Dock icon on macOS (embedded by the app) |
+| `wordcraft.icns` | macOS bundle icon (`CFBundleIconFile`) |
+| `wordcraft.ico` | Windows exe icon, 16–256 px (embedded by `apps/wordcraft/build.rs`), and the favicon of the editor in Lanto |
+| `hicolor/<size>/apps/ai.storyteller.wordcraft.png` | Linux icon theme, 16–512 px; the 256 px one is also the runtime window icon on Windows and Linux |
+| `hicolor/scalable/apps/ai.storyteller.wordcraft.svg` | Linux scalable icon |
+
+The app ID is `ai.storyteller.wordcraft`.
 
 ## Regenerate
 
-Replace `wordcraft.svg`, then run `packaging/icons.sh`. It needs `resvg`, plus `iconutil` on macOS;
-`cargo run -p xtask -- ico` packs the Windows icon.
+Edit both `.svg` masters, then run `packaging/icons.sh`. It needs `resvg`, and `iconutil` for the
+`.icns` (macOS only). It packs the `.ico` with `cargo xtask ico`.
 
 ## Nightly channel
+
+This fork ships no Nightly. The Nightly files are still upstream's and show upstream's earlier
+artwork, so `packaging/nightly-icons.py --check` fails here and `packaging/icons.sh` leaves them
+alone. What follows is upstream's description of them.
 
 The Nightly icons keep the drawing, its alpha and the macOS padding exactly as the stable renders
 have them. Only the background contribution changes: from the app blue to the deeper Nightly
